@@ -17,7 +17,7 @@ either bundle or both from their subdirectories.
 | Bundle | What it does | Where it shows up |
 |---|---|---|
 | [`dsh-agent-board`](dsh-agent-board/README.md) | A live Session board modelled on the `agentbar` tmux sidebar | The left sidebar's browsing region, always visible |
-| [`dsh-high-level`](dsh-high-level/README.md) | `/hl` summarizes one assistant reply into 3–5 bullets | A card under that turn, plus a summary button in the message action row |
+| [`dsh-high-level`](dsh-high-level/README.md) | Generate short reply summaries on demand, with `+hl`, or automatically | Chat cards, a message action, and the **Summary** session-header control |
 
 ## Install
 
@@ -31,9 +31,10 @@ directory (for example `dsh-workbench/dsh-agent-board`).
 `plugin_manager` call with `action: install_bundle` and the absolute directory
 as `target`.
 
-Then **quit and reopen DSH** for the first load. After that, edits apply through
-HMR without a restart, because an installed local directory is linked rather
-than copied.
+After installing or editing a local bundle, follow the Plugin Manager's restart
+prompt. A linked directory is not a guarantee of hot reload: Host changes may
+require quitting and reopening DSH, while Client changes can be checked after
+refreshing the existing Web UI.
 
 To remove one, turn it off (or remove it) in **Plugins**.
 

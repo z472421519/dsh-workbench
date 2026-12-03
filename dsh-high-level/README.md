@@ -3,37 +3,42 @@
 Append a high-level summary card after an assistant reply you designate, without
 rewriting that reply and without adding anything to the agent's context.
 
-This is the DeepSeek Harness port of the local `pi-high-level` extension: the
-same idea (box one finished answer into a few bullets), built on DSH's own
-command lifecycle instead of a custom Session entry.
+This is a DeepSeek Harness port of `pi-high-level`. Its interaction design also
+borrows from the maintained [Pi fork](https://github.com/gfgghgftgffg/amox_pi_extensions_lean/tree/main/packages/amox-high-level).
+The DSH bundle uses the native command lifecycle rather than Pi's custom Session
+entries or terminal UI.
 
-It is one package with two halves: a Host plugin that runs `/hl` and calls the
-model, and a browser plugin that renders the result as a card. Neither half
-imports a Harness package — the Host uses Cordis services, the browser uses the
-slot system — so it loads in any composed profile.
+The Host plugin handles `/hl` and model calls; the Web plugin uses DSH's
+conversation slots for cards, message actions, and the **Summary** session-header
+control. The bundle is developed against DSH `0.2.2-rc.5`.
 
 ## Use it
 
-Three ways to trigger one summary:
+Open **Summary** in the session header for status, settings, and summary history,
+or use the summary icon under a finished reply to summarize that exact message.
 
-| Trigger | What it does |
+| Input | What it does |
 |---|---|
-| The summary icon in a finished message's action row | Summarizes exactly that message |
-| `/hl` in the composer | Summarizes the latest assistant reply in this Session |
-| `/hl <n>` | Summarizes the n-th latest reply (`/hl 2` is one back) |
-| `/hl #<messageId>` | Summarizes one specific message |
-| `/hl status` | Shows the model, timeout, and output budget in use |
-| `/hl model <auto\|current\|provider/id>` | Changes the summary route and saves it in the profile patch |
+| `Your question +hl` | Marks that prompt's reply for summary; the marker is removed before the model sees the prompt. |
+| `+hl` alone | When idle, summarizes the latest reply. If DSH admits it into the current turn as a follow-up, it toggles that turn's marker; if DSH queues it for the next turn, it is handled when that turn starts. |
+| `/hl` | Summarizes the latest reply unless it already has a summary. |
+| `/hl <n>` or `/hl #<messageId>` | Selects the n-th most recent reply or a specific message. |
+| `/hl regenerate [n or #messageId]` | Makes a new card using the current settings. |
+| `/hl status`, `/hl history`, `/hl settings` | Shows summary status, current-session history, or configuration. The corresponding aliases are `/hl-status`, `/hl-history`, and `/hl-settings`. |
+| `/hl model <auto\|current\|provider/id>` | Saves a model choice to the bundle's profile configuration. |
 
-The result is a normal `command/run` + `command/done` pair, so the card appears
-below the turn it describes, survives a reload, and renders as a collapsed
-panel: five lines, a click to expand, and the route, source length, and elapsed
-time in the header. While the request runs the card shows a shimmer and a
-running clock. Short replies are refused instead of summarized, and that
-refusal is reported next to the icon you clicked.
+Cards survive reloads. They show five lines before expansion, with metadata for
+model, source length, and elapsed time. A pending card shows an animated status
+and elapsed time. Replies below both brief-reply limits are skipped. History
+can scroll to an already loaded source reply without changing the session position,
+or regenerate the summary using current settings.
 
-`/hl status` and `/hl model` answers render in the same panel with a neutral
-`/hl result` title, so they are never confused with a summary.
+### Automatic modes
+
+`manual` is the default: nothing is summarized unless requested or marked with
+`+hl`. `auto` summarizes a completed reply when either automatic threshold is
+met; `minChars` and `minLines` check only the corresponding threshold. `off`
+disables summary generation. These modes do not change the brief-reply filter.
 
 ## Looks
 
@@ -61,30 +66,34 @@ stylesheet that reaches the card — a theme that ships CSS, a profile-level
 style, or a second tiny bundle that only injects a `<style>`. The card reads the
 variable off its own element, so nothing here needs editing.
 
-Small header text stays at 4.98:1 on the tinted fill in light mode (9.8:1 in
-dark) and body text far above both, so the panel needs no separate text color.
-The one step that sits below AA is the tertiary meta line (3.18:1, from 3.55:1
-on the neutral fill): it is de-emphasized metadata by design, and the tint costs
-it about a tenth of its contrast.
+The card's labels, metadata, and body use DSH's theme text tokens. Pending
+states respect the system's reduced-motion preference.
 
 ## What it costs and what it touches
 
-- Each card is one extra model request on the route the Session already uses,
-  capped at `maxOutputTokens` (1 200 by default) and `timeoutMs` (30 s).
-- That request carries the reply's text (clipped around the middle at
-  `maxInputChars`, 16 000 by default), so the text reaches the same provider the
-  conversation already uses.
-- The summary is recorded as a log-only command result: it never enters the
-  model's context, and turning the bundle off leaves existing cards readable.
+- Each generated card costs one extra model request. By default the provider
+  receives the visible reply text, the relevant user question, and the summary
+  instructions. The reply and question are clipped before dispatch. Select an
+  explicit cross-provider route only if it is appropriate for the conversation data.
+- Summary requests have their own timeout and output cap, separate from the
+  conversation model's settings. Automatic mode can incur this cost repeatedly.
+- The card is a log-only command result: it never enters the assistant's later
+  model context. The original reply remains unchanged.
 
 ## Configuration
 
-Optional fields on the `high-level` row in the profile patch:
+Use **Summary → Settings → Load settings** for interactive editing. The optional fields below are
+stored on the plugin's `high-level` row in the current profile, so changes
+apply to all Sessions in that profile:
 
 | Field | Default | Meaning |
 |---|---|---|
-| `model` | *(session route)* | `provider/id`, a bare model id, or empty for the Session's route |
-| `timeoutMs` | `30000` | Total budget for one summary request |
+| `model` | `current` | `auto` prefers a lightweight text model from the same provider and falls back to the current route. Use `provider/id` to select a different provider explicitly. A bare model ID uses the current provider. |
+| `mode` | `manual` | `manual`, `auto`, `minChars`, `minLines`, or `off` |
+| `autoMinChars` / `autoMinLines` | `1200` / `28` | Automatic thresholds; independent of the brief-reply filter |
+| `reasoning` | `default` | Use the route default, `lowest`, or an effort ID advertised by the model. `off` requires explicit route support if the model exposes reasoning levels. |
+| `prompt` | *(built-in)* | Up to 8,000 characters. Use `{{question}}` and `{{answer}}` where needed. If neither appears, the question and answer are appended. A blank value restores the built-in prompt. |
+| `timeoutMs` | `30000` | Total time budget in milliseconds |
 | `maxOutputTokens` | `1200` | Total completion budget, which a reasoning model also spends on hidden thinking |
 | `maxInputChars` | `16000` | Reply text sent to the model, clipped in the middle |
 | `minReplyChars` | `160` | Below this, a reply counts as already brief |
@@ -96,5 +105,15 @@ Optional fields on the `high-level` row in the profile patch:
   tail, not glued to the message bubble.
 - Summarizing a message from an earlier turn still appends the card at the end
   of the Session, because that is where the log records the command.
-- A Session with no recorded request yet has no route to borrow; set
-  `model` explicitly in that case.
+- History is scoped to the current DSH Session and its recorded lineage; it does
+  not enumerate separate forked Sessions. Load earlier chat messages before
+  jumping to a source outside the current view. The current implementation uses
+  DSH's synchronous session-log read API (`Session.eventAt`), which is deprecated
+  but still available in `0.2.2-rc.5`.
+- Reading detailed status or full history through the **Summary** dialog uses logged
+  slash commands. Their results can contain the custom template or full summary
+  history, even when the chat view shows only an acknowledgment. Do not put
+  secrets in the custom template.
+- Pi's terminal startup flags, pi-starline pill, and Bongo Cat animation are
+  not part of the DSH bundle. Use the **Summary** dialog, bundle settings, and the
+  in-chat progress indicator instead.
