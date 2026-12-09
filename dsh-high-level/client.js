@@ -13,6 +13,17 @@ window.__ModuleLoader__.load({
     const h = React.createElement
     const { useState, useEffect, useRef } = React
 
+    // The waiting banner is a body portal so no header ancestor can clip it.
+    // The loader always provides react-dom; a restricted boot falls back to an
+    // inline fixed element rather than failing the whole bundle.
+    let portalToBody = null
+    try {
+      const reactDom = require('react-dom')
+      if (reactDom !== null && typeof reactDom?.createPortal === 'function') portalToBody = reactDom.createPortal
+    } catch {
+      portalToBody = null
+    }
+
     const NS = 'highLevel'
     /** Body lines shown before the card is expanded. */
     const COLLAPSED_LINES = 5
@@ -88,7 +99,14 @@ window.__ModuleLoader__.load({
 .dshHl_historyText{white-space:pre-wrap}
 .dshHl_card .dshHl_controls{padding:0 12px 8px}
 .dshHl_anchor:focus{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
-@media (prefers-reduced-motion:reduce){.dshHl_chevron{transition:none}.dshHl_shimmer{animation:none;color:var(--dsw-alias-label-tertiary)}}
+/* Fixed status bar anchored under the installed Bongo Fish widget. It is a
+   portal child of <body>, so the header's own clipping cannot cut it off. */
+.dshHl_wait{position:fixed;z-index:2147482999;box-sizing:border-box;display:flex;align-items:center;gap:6px;width:max-content;max-width:260px;height:26px;padding:0 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-markdown-code-block);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:18px;white-space:nowrap;box-shadow:0 2px 10px color-mix(in srgb,var(--dsw-alias-label-primary) 12%,transparent);pointer-events:none}
+.dshHl_waitDot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-business-primary);animation:dshHl_waitPulse 1.1s ease-in-out infinite}
+.dshHl_waitLabel{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.dshHl_waitTime{margin-left:auto;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
+@keyframes dshHl_waitPulse{0%,100%{opacity:.35;transform:scale(.8)}50%{opacity:1;transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.dshHl_chevron{transition:none}.dshHl_shimmer{animation:none;color:var(--dsw-alias-label-tertiary)}.dshHl_waitDot{animation:none;opacity:1}}
 `
 
     const ZH = {
@@ -119,6 +137,7 @@ window.__ModuleLoader__.load({
       readSettings: '加载设置', plusHint: '在消息末尾添加 +hl，即可请求总结该条回复。',
       confirmHistory: '记录并加载完整历史', cancel: '取消',
       promptHint: '留空使用内置提示词。可用 {{question}} 和 {{answer}} 占位。',
+      waitBanner: '正在总结回复',
     }
     const EN = {
       title: 'High-level summary',
@@ -148,6 +167,7 @@ window.__ModuleLoader__.load({
       readSettings: 'Load settings', plusHint: 'Add +hl to the end of a message to request a summary of its reply.',
       confirmHistory: 'Record and load full history', cancel: 'Cancel',
       promptHint: 'Leave empty for the built-in prompt. Use {{question}} and {{answer}} as placeholders.',
+      waitBanner: 'Summarizing reply',
     }
 
     /**
@@ -300,6 +320,263 @@ window.__ModuleLoader__.load({
       return elapsed
     }
 
+    /** Tap spacing while a summary runs; brisk enough to read as a busy cat. */
+    const BONGO_TAP_MIN_MS = 180
+    const BONGO_TAP_MAX_MS = 300
+    /** Gap after the widget's own lift timer so the paw is visibly up between taps. */
+    const BONGO_LIFT_MS = 60
+
+    /**
+     * The installed Bongo Fish widget, if it is present and exposes `slap`.
+     * An absent or older widget simply disables the integration.
+     * @returns the page global, or null.
+     */
+    function bongoWidget() {
+      try {
+        const fish = typeof window === 'undefined' ? null : window.dshBongoFish
+        return fish && typeof fish.slap === 'function' ? fish : null
+      } catch {
+        // A page global that cannot even be read is treated as absent.
+        return null
+      }
+    }
+
+    function bongoDocument() {
+      return typeof document === 'undefined' ? null : document
+    }
+
+    function bongoVisible() {
+      const doc = bongoDocument()
+      return doc === null || doc.visibilityState !== 'hidden'
+    }
+
+    function bongoDelay() {
+      let hold
+      try {
+        hold = Number(bongo.fish?.config?.holdMs)
+      } catch {
+        hold = Number.NaN
+      }
+      const base = BONGO_TAP_MIN_MS + Math.floor(Math.random() * (BONGO_TAP_MAX_MS - BONGO_TAP_MIN_MS + 1))
+      // A user-set hold longer than the base rhythm must not keep the paw down.
+      return Number.isFinite(hold) && hold > 0 ? Math.max(base, Math.round(hold) + BONGO_LIFT_MS) : base
+    }
+
+    /**
+     * One module-level driver shared by every running summary. `refs` counts
+     * the components waiting, not timers, so overlapping states share one tap
+     * loop and the last stop releases the widget.
+     */
+    const bongo = { refs: 0, timer: null, fish: null, watching: false }
+
+    function bongoClearTimer() {
+      if (bongo.timer === null) return
+      clearTimeout(bongo.timer)
+      bongo.timer = null
+    }
+
+    /**
+     * Point the driver at the widget currently in the page.
+     *
+     * `toggle` claw mode has no automatic release, so a waiting cat would hold
+     * its paw down between ticks; that style is left alone. Every other style
+     * uses the widget's notification tap, which lifts the paw after `holdMs`.
+     * @returns true when a widget is attached and can animate a wait.
+     */
+    function bongoSync() {
+      const fish = bongoWidget()
+      let usable = fish !== null
+      try {
+        usable = usable && fish.config?.clawMode !== 'toggle'
+      } catch {
+        usable = false
+      }
+      bongo.fish = usable ? fish : null
+      return usable
+    }
+
+    function bongoSchedule() {
+      if (bongo.timer !== null || bongo.refs <= 0 || bongo.fish === null || !bongoVisible()) return
+      bongo.timer = setTimeout(bongoTap, bongoDelay())
+    }
+
+    function bongoTap() {
+      bongo.timer = null
+      if (bongo.refs <= 0 || !bongoVisible() || !bongoSync()) return
+      const fish = bongo.fish
+      // `play()` reads config.sound during this synchronous call, so mute only
+      // for that instant. A long mute would silence real keystrokes and could
+      // be persisted by the widget's own settings save.
+      let config
+      let sound
+      try {
+        config = fish.config
+        sound = config?.sound
+        if (config !== null && typeof config === 'object') config.sound = false
+      } catch {
+        config = null
+      }
+      try {
+        fish.slap('notify', false)
+      } catch {
+        // A widget that was unloaded mid-wait must not break the summary.
+      } finally {
+        try {
+          if (config !== null && typeof config === 'object' && sound !== undefined) config.sound = sound
+        } catch {
+          // A replaced config is no longer ours to write.
+        }
+      }
+      bongoSchedule()
+    }
+
+    function bongoWatch() {
+      if (bongo.watching) return
+      const doc = bongoDocument()
+      if (doc === null || typeof doc.addEventListener !== 'function') return
+      try {
+        doc.addEventListener('visibilitychange', bongoOnVisibility)
+        bongo.watching = true
+      } catch {
+        // Without a listener the taps simply keep running while hidden.
+      }
+    }
+
+    function bongoUnwatch() {
+      if (!bongo.watching) return
+      bongo.watching = false
+      const doc = bongoDocument()
+      try {
+        doc?.removeEventListener?.('visibilitychange', bongoOnVisibility)
+      } catch {
+        // The page may already be tearing down.
+      }
+    }
+
+    function bongoOnVisibility() {
+      if (bongo.refs <= 0) return
+      if (bongoVisible()) {
+        if (bongoSync()) bongoSchedule()
+      } else {
+        bongoClearTimer()
+      }
+    }
+
+    /** Start or join the shared tap loop for one running summary. */
+    function bongoStart() {
+      bongo.refs += 1
+      if (bongoSync()) {
+        bongoWatch()
+        bongoSchedule()
+      }
+    }
+
+    /** Leave the tap loop; the last waiter stops it. */
+    function bongoStop() {
+      if (bongo.refs === 0) return
+      bongo.refs -= 1
+      if (bongo.refs > 0) return
+      bongoClearTimer()
+      bongoUnwatch()
+      bongo.fish = null
+    }
+
+    /**
+     * Width used for the first placement before the bar has been measured.
+     * The bar itself is content-sized, so this estimate only affects the very
+     * first frame; the next measurement recenters it.
+     */
+    const BONGO_BANNER_ESTIMATE_WIDTH = 140
+    /** Height that matches the fixed 26px line box of `.dshHl_wait`. */
+    const BONGO_BANNER_HEIGHT = 26
+    const BONGO_BANNER_GAP = 6
+
+    /**
+     * Place the waiting banner under the cat, flipping above only when the
+     * viewport bottom would clip it and clamping it horizontally.
+     * @param rect - the cat's visible box.
+     * @param viewport - page width and height.
+     * @param width - banner width in pixels.
+     * @param height - banner height in pixels.
+     * @returns the fixed box, or null when there is nothing to anchor to.
+     */
+    function bongoBannerRect(rect, viewport, width = BONGO_BANNER_ESTIMATE_WIDTH, height = BONGO_BANNER_HEIGHT) {
+      if (rect === null || rect === undefined || !(rect.width > 0) || !(rect.height > 0)) return null
+      if (viewport === null || viewport === undefined || !(viewport.width > 0) || !(viewport.height > 0)) return null
+      const left = Math.min(
+        Math.max(8, rect.left + (rect.width - width) / 2),
+        Math.max(8, viewport.width - width - 8),
+      )
+      const below = rect.bottom + BONGO_BANNER_GAP
+      const above = rect.top - height - BONGO_BANNER_GAP
+      const top = below + height <= viewport.height - 8 ? below : Math.max(8, above)
+      return { left: Math.round(left), top: Math.round(top), width, height }
+    }
+
+    /**
+     * The cat's visible box: its drag hitbox when the widget has measured one,
+     * otherwise the whole fixed root. A hidden widget anchors nothing.
+     * @returns a DOMRect-like box, or null.
+     */
+    function bongoAnchorRect() {
+      if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return null
+      const root = document.getElementById('dsh-bongo-fish')
+      if (root === null || root === undefined || typeof root.getBoundingClientRect !== 'function') return null
+      try {
+        const style = typeof getComputedStyle === 'function' ? getComputedStyle(root) : null
+        if (style !== null && style.display === 'none') return null
+        const hitbox = typeof root.querySelector === 'function' ? root.querySelector('.dsbf-hitbox') : null
+        const box = hitbox !== null && hitbox !== undefined && typeof hitbox.getBoundingClientRect === 'function'
+          ? hitbox.getBoundingClientRect()
+          : root.getBoundingClientRect()
+        return { left: box.left, top: box.top, bottom: box.bottom, width: box.width, height: box.height }
+      } catch {
+        return null
+      }
+    }
+
+    /**
+     * The "summarizing" bar under the Bongo Fish cat. It exists only while a
+     * summary runs and follows the cat because the widget can be dragged and
+     * the composer can be resized.
+     * @param props - the locale `t` seat.
+     */
+    function BongoBanner({ t }) {
+      const [rect, setRect] = useState(null)
+      const element = useRef(null)
+      const elapsed = useElapsed(true)
+      useEffect(() => {
+        const measure = () => {
+          const viewport = typeof window === 'undefined'
+            ? null
+            : { width: window.innerWidth, height: window.innerHeight }
+          // The bar is content-sized; measure it so centering uses its real
+          // width instead of a fixed assumption.
+          const width = element.current !== null && element.current.offsetWidth > 0
+            ? element.current.offsetWidth
+            : BONGO_BANNER_ESTIMATE_WIDTH
+          const next = bongoBannerRect(bongoAnchorRect(), viewport, width)
+          setRect((previous) => previous !== null && next !== null
+            && previous.left === next.left && previous.top === next.top ? previous : next)
+        }
+        measure()
+        const timer = setInterval(measure, 200)
+        return () => { clearInterval(timer) }
+      }, [])
+      if (rect === null) return null
+      const banner = h('div', {
+        className: 'dshHl_wait',
+        ref: element,
+        style: { left: `${rect.left}px`, top: `${rect.top}px` },
+      },
+      h('span', { className: 'dshHl_waitDot', 'aria-hidden': true }),
+      h('span', { className: 'dshHl_waitLabel', role: 'status' }, t('waitBanner')),
+      elapsed > 0 ? h('span', { className: 'dshHl_waitTime', 'aria-hidden': true }, `${elapsed}s`) : null)
+      return portalToBody === null || typeof document === 'undefined' || document.body === undefined
+        ? banner
+        : portalToBody(banner, document.body)
+    }
+
     /**
      * Render one settled `/hl` summary as a collapsed card.
      * @param props - the command row owner payload plus the locale `t` seat.
@@ -385,6 +662,13 @@ window.__ModuleLoader__.load({
         alive.current = true
         return () => { alive.current = false }
       }, [])
+      // The message action is one of the three real summary states that drive
+      // the cat; cleanup covers failure, completion and unmount alike.
+      useEffect(() => {
+        if (!pending) return undefined
+        bongoStart()
+        return () => { bongoStop() }
+      }, [pending])
       useEffect(() => props.track?.(props.messageId, anchor.current), [props.track, props.messageId, props.available])
       // Subagent conversations have no command surface, so the action is
       // absent there instead of failing on click.
@@ -486,6 +770,13 @@ window.__ModuleLoader__.load({
       const [confirmHistory, setConfirmHistory] = useState(false)
       const nodes = useChat(selectCommands)
       const elapsed = useElapsed(busy === 'running')
+      // The dialog's own generation counts as a running summary even before
+      // the command row reaches the session log.
+      useEffect(() => {
+        if (busy !== 'running') return undefined
+        bongoStart()
+        return () => { bongoStop() }
+      }, [busy])
       useEffect(() => {
         mounted.current = true
         const element = dialog.current
@@ -570,10 +861,19 @@ window.__ModuleLoader__.load({
     function SummaryUtility({ available, t = (key) => EN[key] ?? key, useChat, run, jump }) {
       const [open, setOpen] = useState(false)
       const running = useChat(runningCount)
+      const waiting = Boolean(available) && running > 0
+      // Pending summary commands are visible from the session header even when
+      // the dialog is closed; this is the third real waiting state.
+      useEffect(() => {
+        if (!waiting) return undefined
+        bongoStart()
+        return () => { bongoStop() }
+      }, [waiting])
       if (!available) return null
       return h(React.Fragment, null, h('style', { 'data-high-level': '' }, CSS),
         h(SmallButton, { className: 'dshHl_button dshHl_utility', title: t('title'), 'aria-haspopup': 'dialog',
           'aria-expanded': open, onClick: () => setOpen(true) }, h(SummaryIcon), t('menu')),
+        waiting ? h(BongoBanner, { t }) : null,
         running ? h('span', { className: 'dshHl_shimmer', role: 'status' }, t('running')) : null,
         open ? h(SummaryDialog, { t, running, useChat, run, jump, onClose: () => setOpen(false) }) : null)
     }
@@ -642,6 +942,12 @@ window.__ModuleLoader__.load({
 
     if (globalThis.__DSH_HIGH_LEVEL_TEST__ === true) plugin.testing = {
       CSS, detailLine, ZH, EN, summaryDetails, sourceCommand, isGeneration, runningCount, loadedHistory, settingsDraft, settingsPatch, makeAnchors,
+      bongoBannerRect, bongoAnchorRect,
+      bongo: {
+        start: bongoStart,
+        stop: bongoStop,
+        state: () => ({ refs: bongo.refs, timer: bongo.timer, attached: bongo.fish !== null }),
+      },
     }
 
     return plugin

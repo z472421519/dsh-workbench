@@ -69,6 +69,47 @@ variable off its own element, so nothing here needs editing.
 The card's labels, metadata, and body use DSH's theme text tokens. Pending
 states respect the system's reduced-motion preference.
 
+## Bongo Fish
+
+If the installed `dsh-bongo-fish` widget is running on the page, a summary drives
+it. While at least one summary is actually waiting — the message action, the
+dialog's generation, or the session header's pending-command count — the bundle
+calls `window.dshBongoFish.slap('notify', false)` every 180–300 ms. That is the
+widget's public tap-and-release path, so the paw lifts after its `holdMs`
+(default 200 ms) instead of staying held down; a longer user-set hold pushes the
+rhythm out so the lift stays visible. Overlapping states share one
+loop. The bundle brings no cat art, audio, or animation of its own: this is an
+integration with an already-installed widget, not Pi's standalone Bongo Cat
+animation component. Without the widget, or without a `slap` function, nothing
+is scheduled and summary behavior is unchanged.
+
+Each tap is muted only for the synchronous `slap()` call, by setting
+`config.sound` to `false` and restoring it immediately afterwards. A longer mute
+would silence real keystrokes and could be written into the widget's own saved
+settings. The loop stops on success, failure, cancel, dialog close, and
+component cleanup. Hiding the tab pauses the timer and becoming visible resumes
+it. If the widget is replaced or removed mid-wait, the timer is cleared and the
+running summary continues without an error.
+
+The `toggle` claw style is deliberately skipped: its taps have no automatic
+release, so a waiting cat would hold its paw down. Summary feedback then falls
+back to the card and header indicators.
+
+A fixed status bar also appears directly under the cat — content-sized, centered
+on its visible body, clamped inside the viewport, and flipped above only when the
+bottom edge would clip it. It shows the localized "summarizing" label and elapsed seconds.
+The bar is a `react-dom` portal on `<body>`, so header clipping cannot cut it
+off, and it follows the cat while the widget is dragged or the composer is
+resized. It exists only while a summary runs and a visible Bongo Fish widget is
+present; without the widget, the card's own progress state remains the feedback.
+
+Known side effect: every driven tap calls the widget's real `slap()`, so it
+increments the widget's own hit counter and 60-second tap history and notifies
+any `onSlap` listeners exactly like a physical key press. The widget's
+statistics will therefore include the summary animation. The driver only uses
+the public page global: it does not synthesize keyboard events, call the
+widget's internal layout/reset helpers, or persist configuration.
+
 ## What it costs and what it touches
 
 - Each generated card costs one extra model request. By default the provider
@@ -114,6 +155,8 @@ apply to all Sessions in that profile:
   slash commands. Their results can contain the custom template or full summary
   history, even when the chat view shows only an acknowledgment. Do not put
   secrets in the custom template.
-- Pi's terminal startup flags, pi-starline pill, and Bongo Cat animation are
-  not part of the DSH bundle. Use the **Summary** dialog, bundle settings, and the
-  in-chat progress indicator instead.
+- Pi's terminal startup flags, pi-starline pill, and standalone Bongo Cat
+  animation component are not part of the DSH bundle. The optional integration
+  above only drives an already-installed Bongo Fish widget; without it, the
+  **Summary** dialog, bundle settings, and the in-chat progress indicator remain
+  the feedback.
