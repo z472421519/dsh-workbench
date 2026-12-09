@@ -13,7 +13,7 @@
 | 插件 | 用途 |
 |---|---|
 | [dsh-agent-board](dsh-agent-board/README.md) | 常驻左侧栏的会话状态列表：需操作、运行中、最近、睡眠 |
-| [dsh-high-level](dsh-high-level/README.md) | 用 `/hl`、问题末尾的 `+hl` 或自动模式生成总结；会话顶部的 **总结** 可查看历史和调整设置 |
+| [dsh-high-level](dsh-high-level/README.md) | 用 `/hl`、问题末尾的 `+hl` 或自动模式生成总结；会话顶部的 **总结** 可查看历史和调整设置；安装 Bongo Fish 时会在总结期间联动猫咪并显示状态横条 |
 
 插件详细说明目前为英文，本页提供中文的安装、验证与安全说明。
 
