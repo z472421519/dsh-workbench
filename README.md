@@ -16,7 +16,7 @@ either bundle or both from their subdirectories.
 
 | Bundle | What it does | Where it shows up |
 |---|---|---|
-| [`dsh-agent-board`](dsh-agent-board/README.md) | A live Session board modelled on the `agentbar` tmux sidebar | The left sidebar's browsing region, always visible |
+| [`dsh-agent-board`](dsh-agent-board/README.md) | A live Session board modelled on the [`workmux`](https://github.com/raine/workmux) tmux sidebar | The left sidebar's browsing region, always visible |
 | [`dsh-high-level`](dsh-high-level/README.md) | Generate short reply summaries on demand, with `+hl`, or automatically | Chat cards, a message action, and the **Summary** session-header control; optional Bongo Fish wait animation and status bar |
 
 ## Install
@@ -76,4 +76,4 @@ fills; it orders activation only, it is not an import.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). Visual constants adapted from workmux are credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -1,15 +1,16 @@
 # dsh-agent-board
 
 A live Session board that occupies the sidebar's browsing region, modelled on
-the local `agentbar` tmux sidebar: four sections, one compact row per Session
-with a status glyph, the title, and how long ago it changed. Selecting a row
-opens that Session.
+the [`workmux`](https://github.com/raine/workmux) tmux sidebar: four sections,
+one compact row per Session with a status glyph, the title, and how long ago it
+changed. Selecting a row opens that Session.
 
 ![The board with a pending question, a running Session and two recent rows](../docs/images/board-states.webp)
 
 *Purple bubble = needs you, blue dot grid = running, green check = turn finished,
-grey dot = idle. The state-colored bar down each row is the one trait borrowed
-from agentbar; the rest of the row keeps the host list look.*
+grey dot = idle. The state-color semantics, glyphs, and spinner frames are
+adapted from the workmux sidebar; the React/DOM row and Session logic are
+DSH-specific, and the row keeps the host list look.*
 
 ## Where it appears
 
@@ -84,7 +85,7 @@ opened or retained to draw a row, no log is read, and no model request is made.
 
 ## Glyphs
 
-The glyphs are the ones `agentbar` uses, taken from its sidebar renderer:
+The glyphs and spinner frames follow the workmux sidebar renderer:
 
 | State | Glyph | Code point | Needs a Nerd Font |
 |---|---|---|---|
@@ -94,8 +95,8 @@ The glyphs are the ones `agentbar` uses, taken from its sidebar renderer:
 | Sleeping | `󰒲` (nf-md-sleep) | U+F04B2 | Yes |
 | Idle | `·` | U+00B7 | No |
 
-The spinner advances through those 10 frames on a 100 ms timer, the same
-cadence agentbar redraws at. It is driven by JavaScript, not CSS: `content` is
+The spinner advances through those 10 frames on a 100 ms timer, this board's own
+cadence. It is driven by JavaScript, not CSS: `content` is
 not an animatable property in any current engine, so a `@keyframes` sequence
 over it renders the first frame and then stops. Each frame carries two braille
 cells so the glyph keeps an even width and the title beside it never nudges
@@ -113,10 +114,11 @@ family there if the probe misses it.
 
 ## Colors
 
-The palette is taken from `agentbar/ui.py` (`LABELS` plus its curses color
-pairs), not from an amber/green traffic-light reading:
+The palette follows the workmux sidebar's state colors (`palette.info`,
+`palette.accent`, `palette.success`), not from an amber/green traffic-light
+reading:
 
-| State | agentbar | Here |
+| State | workmux | Here |
 |---|---|---|
 | Running | cyan (`palette.info`) | the business accent (blue) — the DSH palette ships no cyan |
 | Needs you | magenta (`palette.accent`) | violet (`--dsw-static-violet-400`) |
@@ -170,6 +172,21 @@ const SLEEP_AFTER_MS = 12 * 60 * 60 * 1000
 Raise it to keep more history in *Recent*, lower it to clear the panel sooner.
 Because the board reuses the Session's `updatedAt`, any prompt, steer, or turn
 end resets that Session's clock — there is no separate "wake" action.
+
+## Sources and attribution
+
+`dsh-agent-board` is an independent React/DOM implementation for DSH. It shares
+no source files with workmux: the plugin uses DSH slots, `useSessions`, and
+`useSessionStatus`, and contains no Rust or tmux code.
+
+What is adapted is visual: the state-color semantics, the three Nerd Font glyphs
+(U+F075, U+F0134, U+F04B2), and the ten two-cell braille spinner frames. Those
+come from the [workmux sidebar renderer](https://github.com/raine/workmux).
+
+- [`workmux`](https://github.com/raine/workmux) — MIT, Copyright (c) 2025 workmux contributors
+
+Its MIT notice is reproduced in
+[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
 ## Limits
 

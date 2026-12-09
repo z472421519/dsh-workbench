@@ -57,4 +57,4 @@ node --test tests/*.test.mjs
 
 保持两个插件目录各自完整，运行时文件必须列入对应插件的 manifest。日常修复使用新提交，不随意重写已有历史或强制推送。
 
-保留现有 [LICENSE](LICENSE) 文本。删除版权人署名行本身，不代表放弃版权或署名权。
+保留现有 [LICENSE](LICENSE) 文本。删除版权人署名行本身，不代表放弃版权或署名权。侧栏板参考的 workmux 视觉常量与 MIT 声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

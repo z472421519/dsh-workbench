@@ -151,7 +151,7 @@ test('every color declaration in the stylesheet resolves through a token', () =>
 
 // ---------------------------------------------------------------------------
 // Row styling: the leading state rail is the one trait carried over from the
-// agentbar reference. Everything else stays the host's own compact list look —
+// workmux reference. Everything else stays the host's own compact list look —
 // no dark strip, no hairline grid, no oversized type, and no agent tag column.
 // These assert rules, not pixels; nothing here starts a renderer.
 // ---------------------------------------------------------------------------
@@ -191,7 +191,7 @@ test('the glyph and title stay at list scale', () => {
 })
 
 test('there is no agent tag column', () => {
-  // The reference's "CX" is agentbar's agent type; DSH projects no such field
+  // The reference's "CX" is workmux's agent type; DSH projects no such field
   // onto a Session row, so inventing a tag (from state or cwd) is out of scope.
   assert.ok(!source.includes('dshAb_tag'), 'no tag class')
   assert.ok(!source.includes('tagOf'), 'no tag derivation')
@@ -244,8 +244,8 @@ test('Nerd Font glyphs are single code points, not a plane-15 char plus a digit'
   }
 })
 
-test('state colors follow agentbar: waiting is violet, done is green', () => {
-  // agentbar/ui.py: waiting -> COLOR_MAGENTA (pair 2), done -> COLOR_GREEN (pair 3).
+test('state colors follow workmux: waiting is violet, done is green', () => {
+  // workmux sidebar: waiting -> palette.accent (magenta), done -> palette.success (green).
   const colors = source.match(/const COLORS = \{([\s\S]*?)\n    \}/)
   assert.ok(colors !== null, 'the color table must exist')
   const body = colors[1]

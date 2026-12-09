@@ -2,7 +2,7 @@
  * Browser half of `dsh-agent-board`.
  *
  * Occupies the sidebar's `sidebar.workspaces` seat — the whole browsing region
- * between the panel rows and the footer — and renders an agentbar-style live
+ * between the panel rows and the footer — and renders a workmux-style live
  * board: four sections (needs you / running / recent / sleeping), one compact
  * row per Session with a status glyph, the title, and a relative timestamp.
  * Selecting a row opens that Session.
@@ -31,10 +31,10 @@ window.__ModuleLoader__.load({
     /** Sections, in display order. */
     const SECTIONS = ['attention', 'running', 'recent', 'sleeping']
     /**
-     * Colors per state, following the agentbar palette rather than the
+     * Colors per state, following the workmux sidebar palette rather than the
      * amber/green "traffic light" reading:
      *
-     * | state     | agentbar              | here                        |
+     * | state     | workmux               | here                        |
      * | --------- | --------------------- | --------------------------- |
      * | working   | cyan (`palette.info`) | business blue — no cyan     |
      * | waiting   | magenta (`accent`)    | violet                      |
@@ -44,22 +44,21 @@ window.__ModuleLoader__.load({
      *
      * Every value is still a theme token, so light/dark and brand overrides
      * apply. Two substitutions: the DSH palette ships no cyan family (so the
-     * business accent stands in for agentbar's cyan) and no violet alias (so
+     * business accent stands in for the workmux sidebar's cyan) and no violet alias (so
      * one static step is named directly).
      */
     const COLORS = {
       /**
-       * Waiting on the human. agentbar maps `waiting` to MAGENTA
-       * (`agentbar/ui.py` LABELS + color pair 2), which is the lilac bubble in
-       * the reference; violet is the closest DSH step, and it clears AA on both
-       * sidebar backgrounds.
+       * Waiting on the human. The workmux sidebar maps `waiting` to magenta
+       * (`palette.accent`), which is the lilac bubble in the reference; violet is
+       * the closest DSH step, and it clears AA on both sidebar backgrounds.
        */
       attention: 'var(--dsw-static-violet-400)',
       /** Live work: the business accent, so it follows light/dark like every alias. */
       running: 'var(--dsw-alias-state-business-primary)',
       /**
-       * A finished turn: GREEN, matching agentbar's `done` -> COLOR_GREEN
-       * (color pair 3), i.e. the green circled check in the reference.
+       * A finished turn: GREEN, matching the workmux sidebar's `done` ->
+       * `palette.success`, i.e. the green circled check in the reference.
        */
       done: 'var(--dsw-alias-state-success-primary)',
       /** Quiet: gray. */
@@ -95,7 +94,7 @@ window.__ModuleLoader__.load({
 .dshAb_headCount{margin-left:auto;color:var(--dsw-alias-label-caption);font-weight:400}
 /* One row: a full-width dark strip with a 4px state rail flush to its left
    edge, then icon, label, title, and the right-hand age. Square (2px) corners
-   and a 1px bottom rule between rows, as in the agentbar reference. */
+   and a 1px bottom rule between rows, as in the workmux reference. */
 .dshAb_row{position:relative;display:flex;align-items:center;gap:7px;box-sizing:border-box;width:100%;min-height:30px;padding:4px 6px 4px 12px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:${SMALL};line-height:calc(20px + ${ZERO});text-align:left;cursor:pointer}
 .dshAb_row::before{content:'';position:absolute;inset:0;border-radius:inherit;background:var(--dsw-alias-interactive-bg-hover);opacity:0;pointer-events:none;transition:opacity 120ms ease}
 @media (hover:hover){.dshAb_row:hover::before{opacity:1}}
@@ -316,7 +315,7 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Agentbar's own glyph set, from `agentbar-rs`'s sidebar renderer:
+     * The workmux sidebar's glyph set, from its sidebar renderer:
      * `nf-fa-comment` while waiting on you, `nf-md-check_circle` when done,
      * `nf-md-sleep` for a stale Session, and a braille spinner while working.
      * The first three live in the Private Use Area and render only when a Nerd
@@ -329,11 +328,11 @@ window.__ModuleLoader__.load({
       done: '\u{F0134}',
       sleeping: '\u{F04B2}',
     }
-    /** Braille spinner frames, exactly the pair sequence agentbar cycles. */
+    /** Braille spinner frames, the pair sequence the workmux sidebar cycles. */
     const GLYPH_FRAMES = ['\u280B\u2819', '\u2819\u2839', '\u2839\u2838', '\u2838\u283C',
       '\u283C\u2834', '\u2834\u2826', '\u2826\u2827', '\u2827\u2807',
       '\u2807\u280F', '\u280F\u280B']
-    /** Cadence of one spinner frame; agentbar redraws on the same order. */
+    /** Cadence of one spinner frame in this board. */
     const SPINNER_INTERVAL_MS = 100
 
     /** Fallbacks that need no special font. */
@@ -392,7 +391,7 @@ window.__ModuleLoader__.load({
      * `content` is not an animatable property in any current engine, so a
      * keyframe sequence over it renders the first frame and stops. A timer
      * advancing the index is the only way to get the character sequence
-     * agentbar draws. Two cells per frame also keeps the glyph an even width,
+     * the workmux sidebar draws. Two cells per frame also keeps the glyph an even width,
      * so the title beside it never nudges sideways.
      * @param props - the shared glyph attributes and whether a Nerd Font paints.
      */
@@ -416,7 +415,7 @@ window.__ModuleLoader__.load({
     /**
      * One status glyph, distinct in shape as well as color.
      * @param props - the row state.
-     * @returns the agentbar glyph, or its no-special-font fallback.
+     * @returns the workmux glyph, or its no-special-font fallback.
      */
     function Glyph({ state, iconFace }) {
       const common = {
